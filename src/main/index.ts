@@ -9,7 +9,7 @@ type Channel = { id: string; title: string; username?: string; url: string; adde
 type Post = { id: string; channel: string; channelTitle: string; text: string; date: number; url: string };
 type Settings = { apiId: number; encryptedApiHash?: string; apiHash?: string; encryptedSession?: string; encryptedAiKey?: string; aiBaseUrl?: string; aiModel?: string; channels: Channel[]; posts: Post[]; prepared?: PreparedItem[] };
 let mainWindow: BrowserWindow | null = null;
-let settings: Settings = { apiId: 0, apiHash: "", channels: [], posts: [], prepared: [] };
+let settings: Settings = { apiId: 0, apiHash: "", channels: [], posts: [], prepared: [] };\nlet prepared: PreparedItem[] = [];
 let telegram: TelegramClient | null = null;
 let pendingPhone = "";
 let pendingPhoneCodeHash = "";
@@ -23,7 +23,8 @@ async function saveSettings() {
 }
 async function loadSettings() {
   try {
-    settings = { ...settings, ...JSON.parse(await readFile(settingsPath(), "utf8")) };\n    prepared = settings.prepared || [];
+    settings = { ...settings, ...JSON.parse(await readFile(settingsPath(), "utf8")) };
+    prepared = settings.prepared || [];
   } catch { /* first launch */ }
 }
 function decryptApiHash(): string {
