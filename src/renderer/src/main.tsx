@@ -7,7 +7,8 @@ declare global {
   interface Window {
     maxer: {
       getVersion(): Promise<string>;
-      telegramStatus(): Promise<{connected:boolean;name?:string;phone?:string;error?:string}>;\n      telegramConfigStatus(): Promise<{configured:boolean}>;
+      telegramStatus(): Promise<{connected:boolean;name?:string;phone?:string;error?:string}>;
+      telegramConfigStatus(): Promise<{configured:boolean}>;
       saveTelegramApi(input:{apiId:string;apiHash:string}):Promise<{ok:boolean}>;
       sendTelegramCode(phone:string):Promise<{ok:boolean}>;
       signInTelegramCode(code:string):Promise<{ok?:boolean;name?:string;passwordRequired?:boolean}>;
