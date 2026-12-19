@@ -6,7 +6,7 @@ import { StringSession } from "telegram/sessions";
 
 type Channel = { id: string; title: string; username?: string; url: string; addedAt: number };
 type Post = { id: string; channel: string; channelTitle: string; text: string; date: number; url: string };
-type Settings = { apiId: number; apiHash: string; encryptedSession?: string; channels: Channel[]; posts: Post[] };
+type Settings = { apiId: number; encryptedApiHash?: string; apiHash?: string; encryptedSession?: string; channels: Channel[]; posts: Post[] };
 let mainWindow: BrowserWindow | null = null;
 let settings: Settings = { apiId: 0, apiHash: "", channels: [], posts: [] };
 let telegram: TelegramClient | null = null;
@@ -84,7 +84,7 @@ ipcMain.handle("telegram:send-code", async (_event, phone: string) => {
   pendingClient = await createClient();
   pendingPhone = String(phone).trim();
   if (!pendingPhone.startsWith("+")) throw new Error("Укажите номер телефона в международном формате, например +49123456789.");
-  const result = await pendingClient.sendCode({ apiId: settings.apiId, apiHash: settings.apiHash }, pendingPhone);
+  const result = await pendingClient.sendCode({ apiId: settings.apiId, apiHash: decryptApiHash() }, pendingPhone);
   pendingPhoneCodeHash = result.phoneCodeHash;
   return { ok: true };
 });
@@ -136,7 +136,7 @@ ipcMain.handle("posts:list", () => settings.posts);
 ipcMain.handle("posts:sync", async () => {
   const client = await requireClient();
   const added: Post[] = [];
-  for ( (const channel of settings.channels) ) {
+  for (const channel of settings.channels) {
     const entity = await client.getEntity(channel.username || channel.id);
     for await (const message of client.iterMessages(entity, { limit: 30 })) {
       const m = message as any;
