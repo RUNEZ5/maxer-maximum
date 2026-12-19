@@ -176,7 +176,6 @@ ipcMain.handle("posts:sync", async () => {
 
 
 type PreparedItem = { id: string; sourceIds: string[]; title: string; imageQuery?: string; text: string; imageUrl?: string; imagePage?: string; imageLicense?: string; status: "ready" | "review"; reason?: string; createdAt: number };
-let prepared: PreparedItem[] = [];
 async function callAi(system: string, user: string): Promise<string> {
   const key = decryptAiKey();
   if (!key) throw new Error("Укажите AI API key в настройках.");
