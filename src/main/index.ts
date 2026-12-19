@@ -7,9 +7,9 @@ import { StringSession } from "telegram/sessions";
 
 type Channel = { id: string; title: string; username?: string; url: string; addedAt: number };
 type Post = { id: string; channel: string; channelTitle: string; text: string; date: number; url: string };
-type Settings = { apiId: number; encryptedApiHash?: string; apiHash?: string; encryptedSession?: string; encryptedAiKey?: string; aiBaseUrl?: string; aiModel?: string; channels: Channel[]; posts: Post[] };
+type Settings = { apiId: number; encryptedApiHash?: string; apiHash?: string; encryptedSession?: string; encryptedAiKey?: string; aiBaseUrl?: string; aiModel?: string; channels: Channel[]; posts: Post[]; prepared?: PreparedItem[] };
 let mainWindow: BrowserWindow | null = null;
-let settings: Settings = { apiId: 0, apiHash: "", channels: [], posts: [] };
+let settings: Settings = { apiId: 0, apiHash: "", channels: [], posts: [], prepared: [] };
 let telegram: TelegramClient | null = null;
 let pendingPhone = "";
 let pendingPhoneCodeHash = "";
@@ -23,7 +23,7 @@ async function saveSettings() {
 }
 async function loadSettings() {
   try {
-    settings = { ...settings, ...JSON.parse(await readFile(settingsPath(), "utf8")) };
+    settings = { ...settings, ...JSON.parse(await readFile(settingsPath(), "utf8")) };\n    prepared = settings.prepared || [];
   } catch { /* first launch */ }
 }
 function decryptApiHash(): string {
@@ -234,7 +234,7 @@ ipcMain.handle("posts:prepare",async()=>{
   return {items:prepared,processed:batch.length};
 });
 ipcMain.handle("prepared:list",()=>prepared);
-ipcMain.handle("prepared:remove",(_e,id:string)=>{prepared=prepared.filter(x=>x.id!==id);return prepared;});
+ipcMain.handle("prepared:remove",async(_e,id:string)=>{prepared=prepared.filter(x=>x.id!==id);settings.prepared=prepared;await saveSettings();return prepared;});
 ipcMain.handle("prepared:copy-text",(_e,id:string)=>{const item=prepared.find(x=>x.id===id);if(!item)throw new Error("Материал не найден.");const value=item.title+"\n\n"+item.text;clipboard.writeText(value);return value;});
 
 app.whenReady().then(async () => {
