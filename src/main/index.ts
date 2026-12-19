@@ -1,4 +1,5 @@
-import { app, BrowserWindow, ipcMain, safeStorage } from "electron";
+import { app, BrowserWindow, ipcMain, safeStorage, clipboard } from "electron";
+import { autoUpdater } from "electron-updater";
 import { join } from "node:path";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { Api, TelegramClient } from "telegram";
@@ -72,6 +73,9 @@ function createWindow() {
 }
 
 ipcMain.handle("app:version", () => app.getVersion());
+ipcMain.handle("updates:check", async () => { if (!app.isPackaged) return {available:false, message:"Обновления проверяются в установленной версии."}; const result=await autoUpdater.checkForUpdates(); return {available:Boolean(result?.updateInfo),version:result?.updateInfo.version}; });
+ipcMain.handle("updates:download", async () => { await autoUpdater.downloadUpdate(); return {ok:true}; });
+ipcMain.handle("updates:install", () => { autoUpdater.quitAndInstall(); });
 ipcMain.handle("telegram:config-status", () => ({ configured: Boolean(settings.apiId && decryptApiHash()) }));
 ipcMain.handle("telegram:status", async () => {
   try {
@@ -231,7 +235,7 @@ ipcMain.handle("posts:prepare",async()=>{
 });
 ipcMain.handle("prepared:list",()=>prepared);
 ipcMain.handle("prepared:remove",(_e,id:string)=>{prepared=prepared.filter(x=>x.id!==id);return prepared;});
-ipcMain.handle("prepared:copy-text",(_e,id:string)=>{const item=prepared.find(x=>x.id===id);if(!item)throw new Error("Материал не найден.");return item.title+"\\n\\n"+item.text;});
+ipcMain.handle("prepared:copy-text",(_e,id:string)=>{const item=prepared.find(x=>x.id===id);if(!item)throw new Error("Материал не найден.");const value=item.title+"\\n\\n"+item.text;clipboard.writeText(value);return value;});
 
 app.whenReady().then(async () => {
   await loadSettings();
