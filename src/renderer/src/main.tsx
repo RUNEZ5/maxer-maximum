@@ -7,7 +7,7 @@ declare global {
   interface Window {
     maxer: {
       getVersion(): Promise<string>;
-      telegramStatus(): Promise<{connected:boolean;name?:string;phone?:string;error?:string}>;
+      telegramStatus(): Promise<{connected:boolean;name?:string;phone?:string;error?:string}>;\n      telegramConfigStatus(): Promise<{configured:boolean}>;
       saveTelegramApi(input:{apiId:string;apiHash:string}):Promise<{ok:boolean}>;
       sendTelegramCode(phone:string):Promise<{ok:boolean}>;
       signInTelegramCode(code:string):Promise<{ok?:boolean;name?:string;passwordRequired?:boolean}>;
@@ -41,7 +41,7 @@ function App() {
   const [error,setError]=React.useState("");
   const nav=[{label:"Обзор",icon:Activity},{label:"Источники",icon:Radio},{label:"Публикации",icon:FileText},{label:"Материалы",icon:Image},{label:"Настройки",icon:Settings}];
   const refresh=async()=>{const [s,c,p]=await Promise.all([window.maxer.telegramStatus(),window.maxer.listChannels(),window.maxer.listPosts()]);setStatus(s);setChannels(c);setPosts(p);};
-  React.useEffect(()=>{void refresh();},[]);
+  React.useEffect(()=>{void refresh();void window.maxer.telegramConfigStatus().then(v=>{if(v.configured)setStage("phone");});},[]);
   const run=async(fn:()=>Promise<any>,success?:string)=>{setBusy(true);setError("");setMessage("");try{const result=await fn();if(success)setMessage(success);return result;}catch(e){setError(e instanceof Error?e.message:String(e));return null;}finally{setBusy(false);}};
   const saveApi=async()=>{const r=await run(()=>window.maxer.saveTelegramApi({apiId,apiHash}),"API-данные сохранены локально.");if(r)setStage("phone");};
   const requestCode=async()=>{const r=await run(()=>window.maxer.sendTelegramCode(phone),"Код отправлен в Telegram.");if(r)setStage("code");};
