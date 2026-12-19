@@ -121,12 +121,15 @@ ipcMain.handle("channels:add", async (_event, rawUrl: string) => {
   const url = String(rawUrl).trim();
   if (!/^https?:\/\/(t\.me|telegram\.me)\//i.test(url) && !/^@?[a-zA-Z0-9_]{5,}$/.test(url)) throw new Error("Добавьте ссылку t.me/... или публичный @username канала.");
   const client = await requireClient();
-  const entity = await client.getEntity(url.replace(/^https?:\/\/(t\.me|telegram\.me)\//i, "").replace(/^@/, "").replace(/\/$/, ""));
+  const clean = url.replace(/^https?:\/\/(t\.me|telegram\.me)\//i, "").split("?")[0];
+  const usernameInput = clean.startsWith("@") ? clean.slice(1) : clean.split("/").filter(Boolean)[0];
+  if (!usernameInput || usernameInput.startsWith("+")) throw new Error("Пока поддерживаются публичные каналы по ссылке t.me/username. Приватные invite-ссылки пока не поддерживаются.");
+  const entity = await client.getEntity(usernameInput);
   const item = entity as any;
-  const username = item.username || "";
+  const username = item.username || usernameInput;
   const id = String(item.id);
   if (settings.channels.some(c => c.id === id)) throw new Error("Этот канал уже добавлен.");
-  const channel: Channel = { id, title: item.title || username || url, username, url: username ? "https://t.me/" + username : url, addedAt: Date.now() };
+  const channel: Channel = { id, title: item.title || username, username, url: "https://t.me/" + username, addedAt: Date.now() };
   settings.channels.push(channel); await saveSettings(); return channel;
 });
 ipcMain.handle("channels:remove", async (_event, id: string) => {
