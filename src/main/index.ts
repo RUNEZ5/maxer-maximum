@@ -235,7 +235,7 @@ ipcMain.handle("posts:prepare",async()=>{
 });
 ipcMain.handle("prepared:list",()=>prepared);
 ipcMain.handle("prepared:remove",(_e,id:string)=>{prepared=prepared.filter(x=>x.id!==id);return prepared;});
-ipcMain.handle("prepared:copy-text",(_e,id:string)=>{const item=prepared.find(x=>x.id===id);if(!item)throw new Error("Материал не найден.");const value=item.title+"\\n\\n"+item.text;clipboard.writeText(value);return value;});
+ipcMain.handle("prepared:copy-text",(_e,id:string)=>{const item=prepared.find(x=>x.id===id);if(!item)throw new Error("Материал не найден.");const value=item.title+"\n\n"+item.text;clipboard.writeText(value);return value;});
 
 app.whenReady().then(async () => {
   await loadSettings();
