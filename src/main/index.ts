@@ -171,7 +171,7 @@ ipcMain.handle("posts:sync", async () => {
 });
 
 
-type PreparedItem = { id: string; sourceIds: string[]; title: string; text: string; imageUrl?: string; imagePage?: string; imageLicense?: string; status: "ready" | "review"; reason?: string; createdAt: number };
+type PreparedItem = { id: string; sourceIds: string[]; title: string; imageQuery?: string; text: string; imageUrl?: string; imagePage?: string; imageLicense?: string; status: "ready" | "review"; reason?: string; createdAt: number };
 let prepared: PreparedItem[] = [];
 async function callAi(system: string, user: string): Promise<string> {
   const key = decryptAiKey();
@@ -221,11 +221,11 @@ ipcMain.handle("posts:prepare",async()=>{
     if(!parsed.keep || !parsed.text || !parsed.title) continue;
     const duplicate=output.find(item=>similarity(item.title+" "+item.text,parsed.title+" "+parsed.text)>=0.58);
     if(duplicate){duplicate.sourceIds.push(post.id);continue;}
-    output.push({id:post.id,sourceIds:[post.id],title:String(parsed.title),text:String(parsed.text),status:"ready",createdAt:Date.now()});
+    output.push({id:post.id,sourceIds:[post.id],title:String(parsed.title),imageQuery:String(parsed.imageQuery||parsed.title),text:String(parsed.text),status:"ready",createdAt:Date.now()});
   }
   for(const item of output){
     try{
-      const image=await findImage(item.title);
+      const image=await findImage(item.imageQuery||item.title);
       if(image) Object.assign(item,image);
       else {item.status="review";item.reason="Подходящее изображение не найдено.";}
     }catch{item.status="review";item.reason="Не удалось подобрать изображение.";}
