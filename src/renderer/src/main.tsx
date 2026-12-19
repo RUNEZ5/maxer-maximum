@@ -6,7 +6,11 @@ import "./style.css";
 declare global {
   interface Window {
     maxer: {
-      getVersion(): Promise<string>;\n      checkUpdates():Promise<{available:boolean;version?:string;message?:string}>;\n      downloadUpdate():Promise<{ok:boolean}>;\n      installUpdate():Promise<void>;
+      getVersion(): Promise<string>;      checkUpdates():Promise<{available:boolean;version?:string;message?:string}>;
+      downloadUpdate():Promise<{ok:boolean}>;
+      installUpdate():Promise<void>;
+      onUpdateAvailable(callback:(version:string)=>void):void;
+      onUpdateDownloaded(callback:(version:string)=>void):void;
       telegramStatus(): Promise<{connected:boolean;name?:string;phone?:string;error?:string}>;
       telegramConfigStatus(): Promise<{configured:boolean}>;
       saveTelegramApi(input:{apiId:string;apiHash:string}):Promise<{ok:boolean}>;
