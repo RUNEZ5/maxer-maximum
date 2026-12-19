@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain, safeStorage } from "electron";
 import { join } from "node:path";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
-import { TelegramClient } from "telegram";
+import { Api, TelegramClient } from "telegram";
 import { StringSession } from "telegram/sessions";
 
 type Channel = { id: string; title: string; username?: string; url: string; addedAt: number };
@@ -102,8 +102,8 @@ ipcMain.handle("telegram:send-code", async (_event, phone: string) => {
 ipcMain.handle("telegram:sign-in-code", async (_event, code: string) => {
   if (!pendingClient || !pendingPhoneCodeHash) throw new Error("Сначала запросите код Telegram.");
   try {
-    await pendingClient.signIn({ phoneNumber: pendingPhone, phoneCodeHash: pendingPhoneCodeHash, phoneCode: String(code).trim() });
-    settings.encryptedSession = encryptSession(pendingClient.session.save());
+    await pendingClient.invoke(new Api.auth.SignIn({ phoneNumber: pendingPhone, phoneCodeHash: pendingPhoneCodeHash, phoneCode: String(code).trim() }));
+    settings.encryptedSession = encryptSession((pendingClient.session as StringSession).save());
     await saveSettings();
     telegram = pendingClient; pendingClient = null; pendingPhoneCodeHash = "";
     const me = await telegram.getMe() as any;
@@ -116,7 +116,7 @@ ipcMain.handle("telegram:sign-in-code", async (_event, code: string) => {
 ipcMain.handle("telegram:sign-in-password", async (_event, password: string) => {
   if (!pendingClient) throw new Error("Сессия авторизации не найдена. Запросите код повторно.");
   await pendingClient.signInWithPassword({ apiId: settings.apiId, apiHash: decryptApiHash() }, { password: async () => String(password), onError: async (error) => { throw error; } });
-  settings.encryptedSession = encryptSession(pendingClient.session.save());
+  settings.encryptedSession = encryptSession((pendingClient.session as StringSession).save());
   await saveSettings();
   telegram = pendingClient; pendingClient = null; pendingPhoneCodeHash = "";
   const me = await telegram.getMe() as any;
