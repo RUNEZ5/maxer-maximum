@@ -40,7 +40,13 @@ function App() {
   const [section,setSection]=React.useState("Обзор");
   const [status,setStatus]=React.useState<Status>({connected:false});
   const [channels,setChannels]=React.useState<Channel[]>([]);
-  const [posts,setPosts]=React.useState<Post[]>([]);\n  const [prepared,setPrepared]=React.useState<PreparedItem[]>([]);\n  const [aiKey,setAiKey]=React.useState("");\n  const [aiBase,setAiBase]=React.useState("https://api.openai.com/v1");\n  const [aiModel,setAiModel]=React.useState("gpt-4o-mini");\n  const [aiConfigured,setAiConfigured]=React.useState(false);\n  const [updateState,setUpdateState]=React.useState("Проверка обновлений доступна вручную.");
+  const [posts,setPosts]=React.useState<Post[]>([]);
+  const [prepared,setPrepared]=React.useState<PreparedItem[]>([]);
+  const [aiKey,setAiKey]=React.useState("");
+  const [aiBase,setAiBase]=React.useState("https://api.openai.com/v1");
+  const [aiModel,setAiModel]=React.useState("gpt-4o-mini");
+  const [aiConfigured,setAiConfigured]=React.useState(false);
+  const [updateState,setUpdateState]=React.useState("Проверка обновлений доступна вручную.");
   const [apiId,setApiId]=React.useState("");
   const [apiHash,setApiHash]=React.useState("");
   const [phone,setPhone]=React.useState("");
@@ -61,7 +67,12 @@ function App() {
   const submitPassword=async()=>{const r=await run(()=>window.maxer.signInTelegramPassword(password));if(r?.ok){setMessage("Telegram подключён: "+r.name);await refresh();}};
   const addChannel=async()=>{const r=await run(()=>window.maxer.addChannel(channelUrl),"Канал добавлен.");if(r){setChannelUrl("");await refresh();}};
   const sync=async()=>{const r=await run(()=>window.maxer.syncPosts(),"Синхронизация завершена. Новых публикаций: "+(0));if(r){setMessage("Синхронизация завершена. Новых публикаций: "+r.added);await refresh();}};
-  const disconnect=async()=>{await run(()=>window.maxer.disconnectTelegram(),"Telegram отключён.");await refresh();};\n  React.useEffect(()=>{window.maxer.onUpdateAvailable(v=>setUpdateState("Доступна версия "+v));window.maxer.onUpdateDownloaded(v=>setUpdateState("Версия "+v+" загружена. Перезапустите приложение."));},[]);\n  const checkUpdates=async()=>{const r=await run(()=>window.maxer.checkUpdates());if(r)setUpdateState(r.available?"Доступна версия "+r.version:(r.message||"Обновлений нет."));};\n  const saveAi=async()=>{const r=await run(()=>window.maxer.saveAiConfig({apiKey:aiKey,baseUrl:aiBase,model:aiModel}),"AI API настройки сохранены.");if(r){setAiConfigured(true);setAiKey("");}};\n  const prepare=async()=>{const r=await run(()=>window.maxer.preparePosts());if(r){setPrepared(r.items);setMessage("Обработано исходных публикаций: "+r.processed+". Подготовлено материалов: "+r.items.length);}};\n  const copyPrepared=async(id:string)=>{const text=await window.maxer.copyPreparedText(id);await navigator.clipboard.writeText(text);setMessage("Текст скопирован.");};
+  const disconnect=async()=>{await run(()=>window.maxer.disconnectTelegram(),"Telegram отключён.");await refresh();};
+  React.useEffect(()=>{window.maxer.onUpdateAvailable(v=>setUpdateState("Доступна версия "+v));window.maxer.onUpdateDownloaded(v=>setUpdateState("Версия "+v+" загружена. Перезапустите приложение."));},[]);
+  const checkUpdates=async()=>{const r=await run(()=>window.maxer.checkUpdates());if(r)setUpdateState(r.available?"Доступна версия "+r.version:(r.message||"Обновлений нет."));};
+  const saveAi=async()=>{const r=await run(()=>window.maxer.saveAiConfig({apiKey:aiKey,baseUrl:aiBase,model:aiModel}),"AI API настройки сохранены.");if(r){setAiConfigured(true);setAiKey("");}};
+  const prepare=async()=>{const r=await run(()=>window.maxer.preparePosts());if(r){setPrepared(r.items);setMessage("Обработано исходных публикаций: "+r.processed+". Подготовлено материалов: "+r.items.length);}};
+  const copyPrepared=async(id:string)=>{const text=await window.maxer.copyPreparedText(id);await navigator.clipboard.writeText(text);setMessage("Текст скопирован.");};
   return <div className="shell">
     <aside className="sidebar"><div className="brand"><div className="brand-mark">M</div><div><b>MAXER</b><span>MAXIMUM</span></div></div><div className="workspace-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>{nav.map(({label,icon:Icon})=><button key={label} className={section===label?"nav active":"nav"} onClick={()=>setSection(label)}><Icon size={18}/>{label}</button>)}<div className="side-bottom"><span className={status.connected?"status-dot":"status-dot off"}/>{status.connected?"Telegram подключён":"Ожидание подключения"}</div></aside>
     <main className="main"><header><div><span className="eyebrow">TELEGRAM NEWS WORKSPACE</span><h1>{section}</h1></div><div className="header-chip"><span className={status.connected?"status-dot":"status-dot off"}/>{status.connected?"Подключено: "+status.name:"Telegram не подключён"}</div></header>
