@@ -2,7 +2,7 @@ import { contextBridge, ipcRenderer } from "electron";
 
 contextBridge.exposeInMainWorld("maxer", {
   getVersion: () => ipcRenderer.invoke("app:version"),
-  telegramStatus: () => ipcRenderer.invoke("telegram:status"),
+  telegramStatus: () => ipcRenderer.invoke("telegram:status"),\n  telegramConfigStatus: () => ipcRenderer.invoke("telegram:config-status"),
   saveTelegramApi: (input: { apiId: string; apiHash: string }) => ipcRenderer.invoke("telegram:save-api", input),
   sendTelegramCode: (phone: string) => ipcRenderer.invoke("telegram:send-code", phone),
   signInTelegramCode: (code: string) => ipcRenderer.invoke("telegram:sign-in-code", code),
