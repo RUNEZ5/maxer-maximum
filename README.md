@@ -27,3 +27,13 @@ The account can read only channels and messages available to that account. The a
 Commands: npm install, npm run dev, npm run build, npm run dist:win.
 
 The repository is under initial development; this commit is the desktop shell, not a finished release.
+
+## Current implementation
+
+- Telegram MTProto API credentials are stored with Windows `safeStorage` encryption.
+- Login flow supports phone verification code and Telegram two-step password.
+- The user session is encrypted and saved in the application user-data directory.
+- Add/remove public Telegram channel sources and manually import recent text posts (up to 30 per channel per sync).
+- Windows CI builds the NSIS installer and publishes the `.exe` as a workflow artifact.
+
+This is an early development build. Content filtering, rewriting, semantic duplicate detection, image sourcing, and in-app updates are not implemented yet.
