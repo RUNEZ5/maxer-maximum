@@ -6,7 +6,7 @@ import { StringSession } from "telegram/sessions";
 
 type Channel = { id: string; title: string; username?: string; url: string; addedAt: number };
 type Post = { id: string; channel: string; channelTitle: string; text: string; date: number; url: string };
-type Settings = { apiId: number; encryptedApiHash?: string; apiHash?: string; encryptedSession?: string; channels: Channel[]; posts: Post[] };
+type Settings = { apiId: number; encryptedApiHash?: string; apiHash?: string; encryptedSession?: string; encryptedAiKey?: string; aiBaseUrl?: string; aiModel?: string; channels: Channel[]; posts: Post[] };
 let mainWindow: BrowserWindow | null = null;
 let settings: Settings = { apiId: 0, apiHash: "", channels: [], posts: [] };
 let telegram: TelegramClient | null = null;
@@ -39,7 +39,7 @@ function decryptSession(): string {
   if (!settings.encryptedSession || !safeStorage.isEncryptionAvailable()) return "";
   return safeStorage.decryptString(Buffer.from(settings.encryptedSession, "base64"));
 }
-function encryptSession(session: string): string {
+function decryptAiKey(): string { if (!settings.encryptedAiKey || !safeStorage.isEncryptionAvailable()) return ""; return safeStorage.decryptString(Buffer.from(settings.encryptedAiKey, "base64")); }\nfunction encryptAiKey(value: string): string { if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows secure storage is unavailable. AI key was not saved."); return safeStorage.encryptString(value).toString("base64"); }\nfunction encryptSession(session: string): string {
   if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows secure storage is unavailable. Telegram session was not saved.");
   return safeStorage.encryptString(session).toString("base64");
 }
@@ -165,6 +165,73 @@ ipcMain.handle("posts:sync", async () => {
   await saveSettings();
   return { added: added.length, posts: settings.posts };
 });
+
+
+type PreparedItem = { id: string; sourceIds: string[]; title: string; text: string; imageUrl?: string; imagePage?: string; imageLicense?: string; status: "ready" | "review"; reason?: string; createdAt: number };
+let prepared: PreparedItem[] = [];
+async function callAi(system: string, user: string): Promise<string> {
+  const key = decryptAiKey();
+  if (!key) throw new Error("Укажите AI API key в настройках.");
+  const base = (settings.aiBaseUrl || "https://api.openai.com/v1").replace(/\/$/, "");
+  const response = await fetch(base + "/chat/completions", { method:"POST", headers:{ "Content-Type":"application/json", Authorization:"Bearer " + key }, body:JSON.stringify({ model:settings.aiModel || "gpt-4o-mini", temperature:0.2, messages:[{role:"system",content:system},{role:"user",content:user}] }) });
+  if (!response.ok) throw new Error("AI API: " + response.status + " " + (await response.text()).slice(0,300));
+  const data = await response.json() as any;
+  return String(data.choices?.[0]?.message?.content || "").trim();
+}
+function similarity(a:string,b:string):number {
+  const words=(v:string)=>new Set(v.toLowerCase().replace(/https?:\\/\\/\\S+/g," ").replace(/[^\\p{L}\\p{N} ]/gu," ").split(/\\s+/).filter(w=>w.length>2));
+  const x=words(a), y=words(b); if(!x.size||!y.size)return 0;
+  let same=0; for(const w of x)if(y.has(w))same++;
+  return same/(x.size+y.size-same);
+}
+async function findImage(query:string) {
+  const url="https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch="+encodeURIComponent("filetype:bitmap "+query)+"&gsrnamespace=6&gsrlimit=8&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=1200&format=json&origin=*";
+  const r=await fetch(url,{headers:{"User-Agent":"MAXER-MAXIMUM/1.0 (news research app)"}});
+  if(!r.ok) throw new Error("Не удалось выполнить поиск изображения.");
+  const data=await r.json() as any;
+  const pages=Object.values(data.query?.pages || {}) as any[];
+  const p=pages.find(v=>v.imageinfo?.[0]?.thumburl && !/svg|logo|icon|flag/i.test(v.title||""));
+  if(!p)return null;
+  const info=p.imageinfo[0], meta=info.extmetadata||{};
+  return { imageUrl:info.thumburl, imagePage:info.descriptionurl, imageLicense:String(meta.LicenseShortName?.value||meta.UsageTerms?.value||"Проверьте лицензию"), title:p.title };
+}
+ipcMain.handle("ai:save-config", async (_e,input:{apiKey:string;baseUrl:string;model:string}) => {
+  settings.encryptedAiKey=encryptAiKey(String(input.apiKey||"").trim());
+  settings.aiBaseUrl=String(input.baseUrl||"https://api.openai.com/v1").trim();
+  settings.aiModel=String(input.model||"gpt-4o-mini").trim();
+  await saveSettings(); return {ok:true};
+});
+ipcMain.handle("ai:config-status",()=>({configured:Boolean(decryptAiKey()),baseUrl:settings.aiBaseUrl||"https://api.openai.com/v1",model:settings.aiModel||"gpt-4o-mini"}));
+ipcMain.handle("posts:prepare",async()=>{
+  if(!settings.posts.length) throw new Error("Сначала соберите публикации из Telegram.");
+  const batch=settings.posts.slice(0,100);
+  const output:PreparedItem[]=[];
+  for(const post of batch){
+    const cleaned=post.text.replace(/https?:\\/\\/\\S+/g,"").trim();
+    if(cleaned.length<50) continue;
+    const raw=await callAi(
+      "Ты редактор новостной ленты. Оцени текст. Исключи политические материалы, ненормативную лексику, рекламу, личные мнения, эмоциональные оценки и неподтверждённые утверждения. Не исключай нейтральные новости о государственных решениях, если они не являются политической агитацией. Если материал проходит, перепиши на русском деловым информационным стилем, кратко и без воды. Сохраняй только факты исходника, ничего не выдумывай. Верни строго JSON: {\\"keep\\":boolean,\\"reason\\":string,\\"title\\":string,\\"text\\":string,\\"imageQuery\\":string}.",
+      cleaned);
+    let parsed:any;
+    try{const json=raw.replace(/^\`\`\`json\\s*/,"").replace(/\`\`\`$/,"");parsed=JSON.parse(json);}catch{continue;}
+    if(!parsed.keep || !parsed.text || !parsed.title) continue;
+    const duplicate=output.find(item=>similarity(item.title+" "+item.text,parsed.title+" "+parsed.text)>=0.58);
+    if(duplicate){duplicate.sourceIds.push(post.id);continue;}
+    output.push({id:post.id,sourceIds:[post.id],title:String(parsed.title),text:String(parsed.text),status:"ready",createdAt:Date.now()});
+  }
+  for(const item of output){
+    try{
+      const image=await findImage(item.title);
+      if(image) Object.assign(item,image);
+      else {item.status="review";item.reason="Подходящее изображение не найдено.";}
+    }catch{item.status="review";item.reason="Не удалось подобрать изображение.";}
+  }
+  prepared=output;
+  return {items:prepared,processed:batch.length};
+});
+ipcMain.handle("prepared:list",()=>prepared);
+ipcMain.handle("prepared:remove",(_e,id:string)=>{prepared=prepared.filter(x=>x.id!==id);return prepared;});
+ipcMain.handle("prepared:copy-text",(_e,id:string)=>{const item=prepared.find(x=>x.id===id);if(!item)throw new Error("Материал не найден.");return item.title+"\\n\\n"+item.text;});
 
 app.whenReady().then(async () => {
   await loadSettings();
