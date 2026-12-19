@@ -14,7 +14,8 @@
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "telegram": "^2.26.22"
+    "telegram": "^2.26.22",
+    "electron-updater": "^6.3.9"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
@@ -53,6 +54,13 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true
     },
-    "npmRebuild": false
+    "npmRebuild": false,
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "RUNEZ5",
+        "repo": "maxer-maximum"
+      }
+    ]
   }
 }
