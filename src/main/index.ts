@@ -42,7 +42,9 @@ function decryptSession(): string {
   if (!settings.encryptedSession || !safeStorage.isEncryptionAvailable()) return "";
   return safeStorage.decryptString(Buffer.from(settings.encryptedSession, "base64"));
 }
-function decryptAiKey(): string { if (!settings.encryptedAiKey || !safeStorage.isEncryptionAvailable()) return ""; return safeStorage.decryptString(Buffer.from(settings.encryptedAiKey, "base64")); }\nfunction encryptAiKey(value: string): string { if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows secure storage is unavailable. AI key was not saved."); return safeStorage.encryptString(value).toString("base64"); }\nfunction encryptSession(session: string): string {
+function decryptAiKey(): string { if (!settings.encryptedAiKey || !safeStorage.isEncryptionAvailable()) return ""; return safeStorage.decryptString(Buffer.from(settings.encryptedAiKey, "base64")); }
+function encryptAiKey(value: string): string { if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows secure storage is unavailable. AI key was not saved."); return safeStorage.encryptString(value).toString("base64"); }
+function encryptSession(session: string): string {
   if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows secure storage is unavailable. Telegram session was not saved.");
   return safeStorage.encryptString(session).toString("base64");
 }
@@ -216,7 +218,7 @@ ipcMain.handle("posts:prepare",async()=>{
     const cleaned=post.text.replace(/https?:\/\/\S+/g,"").trim();
     if(cleaned.length<50) continue;
     const raw=await callAi(
-      "Ты редактор новостной ленты. Оцени текст. Исключи политические материалы, ненормативную лексику, рекламу, личные мнения, эмоциональные оценки и неподтверждённые утверждения. Не исключай нейтральные новости о государственных решениях, если они не являются политической агитацией. Если материал проходит, перепиши на русском деловым информационным стилем, кратко и без воды. Сохраняй только факты исходника, ничего не выдумывай. Верни строго JSON: {\\"keep\\":boolean,\\"reason\\":string,\\"title\\":string,\\"text\\":string,\\"imageQuery\\":string}.",
+      "Ты редактор новостной ленты. Оцени текст. Исключи политические материалы, ненормативную лексику, рекламу, личные мнения, эмоциональные оценки и неподтверждённые утверждения. Не исключай нейтральные новости о государственных решениях, если они не являются политической агитацией. Если материал проходит, перепиши на русском деловым информационным стилем, кратко и без воды. Сохраняй только факты исходника, ничего не выдумывай. Верни строго JSON: {\"keep\":boolean,\"reason\":string,\"title\":string,\"text\":string,\"imageQuery\":string}.",
       cleaned);
     let parsed:any;
     try{const json=raw.replace(/^\`\`\`json\s*/,"").replace(/\`\`\`$/,"");parsed=JSON.parse(json);}catch{continue;}
