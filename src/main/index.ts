@@ -61,7 +61,7 @@ function createWindow() {
   else void mainWindow.loadFile(join(__dirname, "../renderer/index.html"));
 }
 
-ipcMain.handle("app:version", () => app.getVersion());
+ipcMain.handle("app:version", () => app.getVersion());\nipcMain.handle("telegram:config-status", () => ({ configured: Boolean(settings.apiId && decryptApiHash()) }));
 ipcMain.handle("telegram:status", async () => {
   try {
     const client = await requireClient();
@@ -104,7 +104,7 @@ ipcMain.handle("telegram:sign-in-code", async (_event, code: string) => {
 });
 ipcMain.handle("telegram:sign-in-password", async (_event, password: string) => {
   if (!pendingClient) throw new Error("Сессия авторизации не найдена. Запросите код повторно.");
-  await pendingClient.signInWithPassword({ password: async () => String(password), onError: async (error) => { throw error; } });
+  await pendingClient.signInWithPassword({ apiId: settings.apiId, apiHash: decryptApiHash() }, { password: async () => String(password), onError: async (error) => { throw error; } });
   settings.encryptedSession = encryptSession(pendingClient.session.save());
   await saveSettings();
   telegram = pendingClient; pendingClient = null; pendingPhoneCodeHash = "";
