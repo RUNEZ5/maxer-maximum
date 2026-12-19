@@ -179,7 +179,7 @@ async function callAi(system: string, user: string): Promise<string> {
   return String(data.choices?.[0]?.message?.content || "").trim();
 }
 function similarity(a:string,b:string):number {
-  const words=(v:string)=>new Set(v.toLowerCase().replace(/https?:\\/\\/\\S+/g," ").replace(/[^\\p{L}\\p{N} ]/gu," ").split(/\\s+/).filter(w=>w.length>2));
+  const words=(v:string)=>new Set(v.toLowerCase().replace(/https?:\/\/\S+/g," ").replace(/[^\p{L}\p{N} ]/gu," ").split(/\s+/).filter(w=>w.length>2));
   const x=words(a), y=words(b); if(!x.size||!y.size)return 0;
   let same=0; for(const w of x)if(y.has(w))same++;
   return same/(x.size+y.size-same);
@@ -207,13 +207,13 @@ ipcMain.handle("posts:prepare",async()=>{
   const batch=settings.posts.slice(0,100);
   const output:PreparedItem[]=[];
   for(const post of batch){
-    const cleaned=post.text.replace(/https?:\\/\\/\\S+/g,"").trim();
+    const cleaned=post.text.replace(/https?:\/\/\S+/g,"").trim();
     if(cleaned.length<50) continue;
     const raw=await callAi(
       "Ты редактор новостной ленты. Оцени текст. Исключи политические материалы, ненормативную лексику, рекламу, личные мнения, эмоциональные оценки и неподтверждённые утверждения. Не исключай нейтральные новости о государственных решениях, если они не являются политической агитацией. Если материал проходит, перепиши на русском деловым информационным стилем, кратко и без воды. Сохраняй только факты исходника, ничего не выдумывай. Верни строго JSON: {\\"keep\\":boolean,\\"reason\\":string,\\"title\\":string,\\"text\\":string,\\"imageQuery\\":string}.",
       cleaned);
     let parsed:any;
-    try{const json=raw.replace(/^\`\`\`json\\s*/,"").replace(/\`\`\`$/,"");parsed=JSON.parse(json);}catch{continue;}
+    try{const json=raw.replace(/^\`\`\`json\s*/,"").replace(/\`\`\`$/,"");parsed=JSON.parse(json);}catch{continue;}
     if(!parsed.keep || !parsed.text || !parsed.title) continue;
     const duplicate=output.find(item=>similarity(item.title+" "+item.text,parsed.title+" "+parsed.text)>=0.58);
     if(duplicate){duplicate.sourceIds.push(post.id);continue;}
