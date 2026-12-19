@@ -25,6 +25,16 @@ async function loadSettings() {
     settings = { ...settings, ...JSON.parse(await readFile(settingsPath(), "utf8")) };
   } catch { /* first launch */ }
 }
+function decryptApiHash(): string {
+  if (settings.encryptedApiHash && safeStorage.isEncryptionAvailable()) {
+    return safeStorage.decryptString(Buffer.from(settings.encryptedApiHash, "base64"));
+  }
+  return settings.apiHash || "";
+}
+function encryptApiHash(value: string): string {
+  if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows secure storage is unavailable. API Hash was not saved.");
+  return safeStorage.encryptString(value).toString("base64");
+}
 function decryptSession(): string {
   if (!settings.encryptedSession || !safeStorage.isEncryptionAvailable()) return "";
   return safeStorage.decryptString(Buffer.from(settings.encryptedSession, "base64"));
@@ -34,8 +44,8 @@ function encryptSession(session: string): string {
   return safeStorage.encryptString(session).toString("base64");
 }
 async function createClient(session = "") {
-  if (!settings.apiId || !settings.apiHash) throw new Error("Сначала укажите Telegram API ID и API Hash.");
-  const client = new TelegramClient(new StringSession(session), settings.apiId, settings.apiHash, { connectionRetries: 5 });
+  if (!settings.apiId || !decryptApiHash()) throw new Error("Сначала укажите Telegram API ID и API Hash.");
+  const client = new TelegramClient(new StringSession(session), settings.apiId, decryptApiHash(), { connectionRetries: 5 });
   await client.connect();
   return client;
 }
@@ -61,7 +71,8 @@ function createWindow() {
   else void mainWindow.loadFile(join(__dirname, "../renderer/index.html"));
 }
 
-ipcMain.handle("app:version", () => app.getVersion());\nipcMain.handle("telegram:config-status", () => ({ configured: Boolean(settings.apiId && decryptApiHash()) }));
+ipcMain.handle("app:version", () => app.getVersion());
+ipcMain.handle("telegram:config-status", () => ({ configured: Boolean(settings.apiId && decryptApiHash()) }));
 ipcMain.handle("telegram:status", async () => {
   try {
     const client = await requireClient();
@@ -74,7 +85,7 @@ ipcMain.handle("telegram:save-api", async (_event, input: { apiId: string; apiHa
   const apiHash = String(input.apiHash || "").trim();
   if (!Number.isInteger(apiId) || apiId <= 0 || !apiHash) throw new Error("Введите корректные API ID и API Hash.");
   if (telegram) { await telegram.disconnect(); telegram = null; }
-  settings.apiId = apiId; settings.apiHash = apiHash;
+  settings.apiId = apiId; settings.encryptedApiHash = encryptApiHash(apiHash); settings.apiHash = undefined;
   settings.encryptedSession = undefined;
   await saveSettings();
   return { ok: true };
