@@ -210,7 +210,7 @@ function similarity(a:string,b:string):number {
   return same/(x.size+y.size-same);
 }
 function imageTerms(value:string):string[] {
-  return value.toLowerCase().replace(/https?:\\/\\/\\S+/g," ").replace(/[^\\p{L}\\p{N} ]/gu," ").split(/\\s+/).filter(w=>w.length>2);
+  return value.toLowerCase().replace(/https?:\/\/\S+/g," ").replace(/[^\p{L}\p{N} ]/gu," ").split(/\s+/).filter(w=>w.length>2);
 }
 async function findImage(query:string, region=""):Promise<any|null> {
   const cleanQuery=String(query||"").trim();
@@ -232,7 +232,7 @@ async function findImage(query:string, region=""):Promise<any|null> {
       return {p,score:terms.length?hits/terms.length:0};
     }).sort((a,b)=>b.score-a.score);
     const best=ranked[0];
-    if(!best || (terms.length>0 && best.score<0.12)) continue;
+    if(!best || (terms.length>0 && best.score<0.10)) continue;
     const p=best.p, info=p.imageinfo[0], meta=info.extmetadata||{};
     return {imageUrl:info.thumburl,imagePage:info.descriptionurl,imageLicense:String(meta.LicenseShortName?.value||meta.UsageTerms?.value||"Проверьте лицензию"),title:p.title};
   }
@@ -273,7 +273,7 @@ async function processPostBatch(batch: Post[]): Promise<PreparedItem[]> {
     const cleaned = post.text.replace(/https?:\/\/\S+/g, "").trim();
     if (cleaned.length < 50) continue;
     const raw = await callAi(
-      "Ты редактор новостной ленты. Оцени текст. Исключи политические материалы, ненормативную лексику, рекламу, личные мнения, эмоциональные оценки и неподтверждённые утверждения. Не исключай нейтральные новости о государственных решениях, если они не являются политической агитацией. Если материал проходит, перепиши на русском деловым информационным стилем, кратко и без воды. Сохраняй только факты исходника, ничего не выдумывай. Для изображения подбирай фотографию по сути события: сначала конкретное событие/объект, затем тематически близкий сюжет. imageQuery — 3-6 конкретных поисковых слов НА АНГЛИЙСКОМ (например: derelict apartment building emergency housing). region — страна или регион, прямо упомянутые в посте; если упоминаются Путин, Кремль, российские власти или Россия, укажи Russia. Не угадывай регион, если его нельзя определить. Верни строго JSON: {\\"keep\\":boolean,\\"reason\\":string,\\"title\\":string,\\"text\\":string,\\"imageQuery\\":string,\\"region\\":string}.",
+      "Ты редактор новостной ленты. Оцени текст. Исключи политические материалы, ненормативную лексику, рекламу, личные мнения, эмоциональные оценки и неподтверждённые утверждения. Не исключай нейтральные новости о государственных решениях, если они не являются политической агитацией. Если материал проходит, перепиши на русском деловым информационным стилем, кратко и без воды. Сохраняй только факты исходника, ничего не выдумывай. Для изображения подбирай фотографию по сути события: сначала конкретное событие/объект, затем тематически близкий сюжет. imageQuery — 3-6 конкретных поисковых слов НА АНГЛИЙСКОМ (например: derelict apartment building emergency housing). region — страна или регион, прямо упомянутые в посте; если упоминаются Путин, Кремль, российские власти или Россия, укажи Russia. Не угадывай регион, если его нельзя определить. Верни строго JSON: {\"keep\":boolean,\"reason\":string,\"title\":string,\"text\":string,\"imageQuery\":string,\"region\":string}.",
       cleaned);
     let parsed: any;
     try {
