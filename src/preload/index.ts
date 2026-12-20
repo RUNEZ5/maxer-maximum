@@ -19,7 +19,7 @@ contextBridge.exposeInMainWorld("maxer", {
   removeChannel: (id: string) => ipcRenderer.invoke("channels:remove", id),
   listPosts: () => ipcRenderer.invoke("posts:list"),
   syncPosts: () => ipcRenderer.invoke("posts:sync"),
-  saveAiConfig: (input: {apiKey:string;baseUrl:string;model:string}) => ipcRenderer.invoke("ai:save-config", input),
+  saveAiConfig: (input: {provider:string;apiKey:string;baseUrl:string;model:string}) => ipcRenderer.invoke("ai:save-config", input),
   aiConfigStatus: () => ipcRenderer.invoke("ai:config-status"),
   preparePosts: () => ipcRenderer.invoke("posts:prepare"),
   listPrepared: () => ipcRenderer.invoke("prepared:list"),
