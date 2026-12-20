@@ -211,8 +211,9 @@ function similarity(a:string,b:string):number {
 async function findImage(query:string) {
   const url="https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch="+encodeURIComponent("filetype:bitmap "+query)+"&gsrnamespace=6&gsrlimit=8&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=1200&format=json&origin=*";
   const r=await fetch(url,{headers:{"User-Agent":"MAXER-MAXIMUM/1.0 (news research app)"}});
-  if(!r.ok) throw new Error("Не удалось выполнить поиск изображения.");
+  if(!r.ok) throw new Error("Wikimedia Commons вернул HTTP " + r.status + ".");
   const data=await r.json() as any;
+  if (data.error) throw new Error("Wikimedia Commons: " + String(data.error.info || data.error.code || "ошибка API"));
   const pages=Object.values(data.query?.pages || {}) as any[];
   const p=pages.find(v=>v.imageinfo?.[0]?.thumburl && !/svg|logo|icon|flag/i.test(v.title||""));
   if(!p)return null;
@@ -268,7 +269,7 @@ ipcMain.handle("posts:prepare",async()=>{
       const image=await findImage(item.imageQuery||item.title);
       if(image) Object.assign(item,image);
       else {item.status="review";item.reason="Подходящее изображение не найдено.";}
-    }catch{item.status="review";item.reason="Не удалось подобрать изображение.";}
+    }catch(error){item.status="review";item.reason="Ошибка поиска изображения: "+(error instanceof Error?error.message:String(error));}
   }
   prepared=output;
   return {items:prepared,processed:batch.length};
