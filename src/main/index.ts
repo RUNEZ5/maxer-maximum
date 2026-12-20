@@ -7,7 +7,7 @@ import { StringSession } from "telegram/sessions";
 
 type Channel = { id: string; title: string; username?: string; url: string; addedAt: number };
 type Post = { id: string; channel: string; channelTitle: string; text: string; date: number; url: string };
-type Settings = { apiId: number; encryptedApiHash?: string; apiHash?: string; encryptedSession?: string; encryptedAiKey?: string; aiProvider?: string; aiBaseUrl?: string; aiModel?: string; channels: Channel[]; posts: Post[]; prepared?: PreparedItem[] };
+type Settings = { apiId: number; encryptedApiHash?: string; apiHash?: string; encryptedSession?: string; encryptedAiKey?: string; aiProvider?: string; aiBaseUrl?: string; aiModel?: string; monitorEnabled?: boolean; channels: Channel[]; posts: Post[]; prepared?: PreparedItem[] };
 let mainWindow: BrowserWindow | null = null;
 let settings: Settings = { apiId: 0, apiHash: "", channels: [], posts: [], prepared: [] };
 let prepared: PreparedItem[] = [];
@@ -136,7 +136,7 @@ ipcMain.handle("telegram:sign-in-password", async (_event, password: string) => 
   return { ok: true, name: [me.firstName, me.lastName].filter(Boolean).join(" ") || me.username || "Telegram account" };
 });
 ipcMain.handle("telegram:disconnect", async () => {
-  if (monitorTimer) clearInterval(monitorTimer); monitorTimer = null;
+  if (monitorTimer) clearInterval(monitorTimer); monitorTimer = null; settings.monitorEnabled = false;
   if (telegram) { await telegram.disconnect(); telegram = null; }
   if (pendingClient) { await pendingClient.disconnect(); pendingClient = null; }
   settings.encryptedSession = undefined; await saveSettings(); return { ok: true };
@@ -332,15 +332,19 @@ ipcMain.handle("monitor:start", async () => {
   if (!decryptAiKey()) throw new Error("Сначала настройте AI API в разделе «Настройки».");
   await requireClient();
   if (!monitorTimer) {
+    settings.monitorEnabled = true;
+    await saveSettings();
     monitorTimer = setInterval(() => { void pollMonitor(); }, 60_000);
     emitMonitorStatus();
     void pollMonitor();
   }
   return { running: true, intervalSeconds: 60 };
 });
-ipcMain.handle("monitor:stop", () => {
+ipcMain.handle("monitor:stop", async () => {
   if (monitorTimer) clearInterval(monitorTimer);
   monitorTimer = null;
+  settings.monitorEnabled = false;
+  await saveSettings();
   emitMonitorStatus();
   return { running: false };
 });
@@ -359,6 +363,14 @@ ipcMain.handle("prepared:copy-text",(_e,id:string)=>{const item=prepared.find(x=
 app.whenReady().then(async () => {
   await loadSettings();
   createWindow();
+  if (settings.monitorEnabled && settings.channels.length && decryptAiKey()) {
+    try {
+      await requireClient();
+      monitorTimer = setInterval(() => { void pollMonitor(); }, 60_000);
+      emitMonitorStatus();
+      void pollMonitor();
+    } catch (error) { emitMonitorStatus({ error: error instanceof Error ? error.message : String(error) }); }
+  }
   app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 app.on("before-quit", () => { if (monitorTimer) clearInterval(monitorTimer); if (telegram) void telegram.disconnect(); if (pendingClient) void pendingClient.disconnect(); });
