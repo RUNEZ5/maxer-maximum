@@ -7,7 +7,7 @@ import { StringSession } from "telegram/sessions";
 
 type Channel = { id: string; title: string; username?: string; url: string; addedAt: number };
 type Post = { id: string; channel: string; channelTitle: string; text: string; date: number; url: string };
-type Settings = { apiId: number; encryptedApiHash?: string; apiHash?: string; encryptedSession?: string; encryptedAiKey?: string; aiBaseUrl?: string; aiModel?: string; channels: Channel[]; posts: Post[]; prepared?: PreparedItem[] };
+type Settings = { apiId: number; encryptedApiHash?: string; apiHash?: string; encryptedSession?: string; encryptedAiKey?: string; aiProvider?: string; aiBaseUrl?: string; aiModel?: string; channels: Channel[]; posts: Post[]; prepared?: PreparedItem[] };
 let mainWindow: BrowserWindow | null = null;
 let settings: Settings = { apiId: 0, apiHash: "", channels: [], posts: [], prepared: [] };
 let prepared: PreparedItem[] = [];
@@ -177,11 +177,27 @@ ipcMain.handle("posts:sync", async () => {
 
 type PreparedItem = { id: string; sourceIds: string[]; title: string; imageQuery?: string; text: string; imageUrl?: string; imagePage?: string; imageLicense?: string; status: "ready" | "review"; reason?: string; createdAt: number };
 async function callAi(system: string, user: string): Promise<string> {
+  const provider = settings.aiProvider || "openai";
   const key = decryptAiKey();
-  if (!key) throw new Error("Укажите AI API key в настройках.");
-  const base = (settings.aiBaseUrl || "https://api.openai.com/v1").replace(/\/$/, "");
-  const response = await fetch(base + "/chat/completions", { method:"POST", headers:{ "Content-Type":"application/json", Authorization:"Bearer " + key }, body:JSON.stringify({ model:settings.aiModel || "gpt-4o-mini", temperature:0.2, messages:[{role:"system",content:system},{role:"user",content:user}] }) });
-  if (!response.ok) throw new Error("AI API: " + response.status + " " + (await response.text()).slice(0,300));
+  if (provider !== "ollama" && !key) throw new Error("Для выбранного AI-провайдера нужен API-ключ. Для работы без ключа выберите Ollama (локально).");
+  const defaults: Record<string, { base: string; model: string }> = {
+    openai: { base: "https://api.openai.com/v1", model: "gpt-4o-mini" },
+    gemini: { base: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash" },
+    groq: { base: "https://api.groq.com/openai/v1", model: "openai/gpt-oss-20b" },
+    ollama: { base: "http://localhost:11434/v1", model: "llama3.2:3b" }
+  };
+  const preset = defaults[provider] || defaults.openai;
+  const base = (settings.aiBaseUrl || preset.base).replace(/\/$/, "");
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (provider !== "ollama") headers.Authorization = "Bearer " + key;
+  let response: Response;
+  try {
+    response = await fetch(base + "/chat/completions", { method:"POST", headers, body:JSON.stringify({ model:settings.aiModel || preset.model, temperature:0.2, messages:[{role:"system",content:system},{role:"user",content:user}] }) });
+  } catch (error) {
+    if (provider === "ollama") throw new Error("Не удалось подключиться к Ollama. Установите Ollama, запустите её и загрузите модель llama3.2:3b. Подробности: " + String(error));
+    throw error;
+  }
+  if (!response.ok) throw new Error("AI API (" + provider + "): " + response.status + " " + (await response.text()).slice(0,300));
   const data = await response.json() as any;
   return String(data.choices?.[0]?.message?.content || "").trim();
 }
@@ -202,13 +218,35 @@ async function findImage(query:string) {
   const info=p.imageinfo[0], meta=info.extmetadata||{};
   return { imageUrl:info.thumburl, imagePage:info.descriptionurl, imageLicense:String(meta.LicenseShortName?.value||meta.UsageTerms?.value||"Проверьте лицензию"), title:p.title };
 }
-ipcMain.handle("ai:save-config", async (_e,input:{apiKey:string;baseUrl:string;model:string}) => {
-  settings.encryptedAiKey=encryptAiKey(String(input.apiKey||"").trim());
-  settings.aiBaseUrl=String(input.baseUrl||"https://api.openai.com/v1").trim();
-  settings.aiModel=String(input.model||"gpt-4o-mini").trim();
+ipcMain.handle("ai:save-config", async (_e,input:{provider:string;apiKey:string;baseUrl:string;model:string}) => {
+  const provider = String(input.provider || "ollama");
+  if (!["openai","gemini","groq","ollama"].includes(provider)) throw new Error("Неизвестный AI-провайдер.");
+  const apiKey = String(input.apiKey || "").trim();
+  if (provider !== "ollama" && !apiKey) throw new Error("Введите API-ключ выбранного провайдера.");
+  settings.aiProvider = provider;
+  settings.encryptedAiKey = provider === "ollama" ? undefined : encryptAiKey(apiKey);
+  const defaults: Record<string, { base: string; model: string }> = {
+    openai: { base: "https://api.openai.com/v1", model: "gpt-4o-mini" },
+    gemini: { base: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash" },
+    groq: { base: "https://api.groq.com/openai/v1", model: "openai/gpt-oss-20b" },
+    ollama: { base: "http://localhost:11434/v1", model: "llama3.2:3b" }
+  };
+  const preset = defaults[provider];
+  settings.aiBaseUrl = String(input.baseUrl || preset.base).trim();
+  settings.aiModel = String(input.model || preset.model).trim();
   await saveSettings(); return {ok:true};
 });
-ipcMain.handle("ai:config-status",()=>({configured:Boolean(decryptAiKey()),baseUrl:settings.aiBaseUrl||"https://api.openai.com/v1",model:settings.aiModel||"gpt-4o-mini"}));
+ipcMain.handle("ai:config-status",()=> {
+  const provider = settings.aiProvider || "openai";
+  const defaults: Record<string, { base: string; model: string }> = {
+    openai: { base: "https://api.openai.com/v1", model: "gpt-4o-mini" },
+    gemini: { base: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash" },
+    groq: { base: "https://api.groq.com/openai/v1", model: "openai/gpt-oss-20b" },
+    ollama: { base: "http://localhost:11434/v1", model: "llama3.2:3b" }
+  };
+  const preset = defaults[provider] || defaults.openai;
+  return {configured:provider === "ollama" || Boolean(decryptAiKey()),provider,baseUrl:settings.aiBaseUrl||preset.base,model:settings.aiModel||preset.model};
+});
 ipcMain.handle("posts:prepare",async()=>{
   if(!settings.posts.length) throw new Error("Сначала соберите публикации из Telegram.");
   const batch=settings.posts.slice(0,100);
