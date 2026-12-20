@@ -25,6 +25,11 @@ async function saveSettings() {
 async function loadSettings() {
   try {
     settings = { ...settings, ...JSON.parse(await readFile(settingsPath(), "utf8")) };
+    if (settings.aiProvider === "ollama") {
+      settings.aiProvider = "gemini";
+      settings.aiBaseUrl = "https://generativelanguage.googleapis.com/v1beta/openai";
+      settings.aiModel = "gemini-2.5-flash";
+    }
     prepared = settings.prepared || [];
   } catch { /* first launch */ }
 }
