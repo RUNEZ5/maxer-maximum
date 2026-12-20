@@ -177,7 +177,7 @@ ipcMain.handle("posts:sync", async () => {
 
 type PreparedItem = { id: string; sourceIds: string[]; title: string; imageQuery?: string; text: string; imageUrl?: string; imagePage?: string; imageLicense?: string; status: "ready" | "review"; reason?: string; createdAt: number };
 async function callAi(system: string, user: string): Promise<string> {
-  const provider = settings.aiProvider || "openai";
+  const provider = settings.aiProvider || "ollama";
   const key = decryptAiKey();
   if (provider !== "ollama" && !key) throw new Error("Для выбранного AI-провайдера нужен API-ключ. Для работы без ключа выберите Ollama (локально).");
   const defaults: Record<string, { base: string; model: string }> = {
@@ -237,7 +237,7 @@ ipcMain.handle("ai:save-config", async (_e,input:{provider:string;apiKey:string;
   await saveSettings(); return {ok:true};
 });
 ipcMain.handle("ai:config-status",()=> {
-  const provider = settings.aiProvider || "openai";
+  const provider = settings.aiProvider || "ollama";
   const defaults: Record<string, { base: string; model: string }> = {
     openai: { base: "https://api.openai.com/v1", model: "gpt-4o-mini" },
     gemini: { base: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash" },
