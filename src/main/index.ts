@@ -136,6 +136,7 @@ ipcMain.handle("telegram:sign-in-password", async (_event, password: string) => 
   return { ok: true, name: [me.firstName, me.lastName].filter(Boolean).join(" ") || me.username || "Telegram account" };
 });
 ipcMain.handle("telegram:disconnect", async () => {
+  if (monitorTimer) clearInterval(monitorTimer); monitorTimer = null;
   if (telegram) { await telegram.disconnect(); telegram = null; }
   if (pendingClient) { await pendingClient.disconnect(); pendingClient = null; }
   settings.encryptedSession = undefined; await saveSettings(); return { ok: true };
@@ -209,13 +210,13 @@ function similarity(a:string,b:string):number {
   return same/(x.size+y.size-same);
 }
 async function findImage(query:string) {
-  const url="https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch="+encodeURIComponent("filetype:bitmap "+query)+"&gsrnamespace=6&gsrlimit=8&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=1200&format=json&origin=*";
+  const url="https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch="+encodeURIComponent(query)+"&gsrnamespace=6&gsrlimit=15&prop=imageinfo&iiprop=url|extmetadata|mime&iiurlwidth=1200&format=json&origin=*";
   const r=await fetch(url,{headers:{"User-Agent":"MAXER-MAXIMUM/1.0 (news research app)"}});
   if(!r.ok) throw new Error("Wikimedia Commons вернул HTTP " + r.status + ".");
   const data=await r.json() as any;
   if (data.error) throw new Error("Wikimedia Commons: " + String(data.error.info || data.error.code || "ошибка API"));
   const pages=Object.values(data.query?.pages || {}) as any[];
-  const p=pages.find(v=>v.imageinfo?.[0]?.thumburl && !/svg|logo|icon|flag/i.test(v.title||""));
+  const p=pages.find(v=>v.imageinfo?.[0]?.thumburl && v.imageinfo?.[0]?.mime !== "image/svg+xml" && !/logo|icon|flag/i.test(v.title||""));
   if(!p)return null;
   const info=p.imageinfo[0], meta=info.extmetadata||{};
   return { imageUrl:info.thumburl, imagePage:info.descriptionurl, imageLicense:String(meta.LicenseShortName?.value||meta.UsageTerms?.value||"Проверьте лицензию"), title:p.title };
@@ -247,32 +248,109 @@ ipcMain.handle("ai:config-status",()=> {
   const preset = defaults[provider] || defaults.openai;
   return {configured:Boolean(decryptAiKey()),provider,baseUrl:settings.aiBaseUrl||preset.base,model:settings.aiModel||preset.model};
 });
-ipcMain.handle("posts:prepare",async()=>{
-  if(!settings.posts.length) throw new Error("Сначала соберите публикации из Telegram.");
-  const batch=settings.posts.slice(0,100);
-  const output:PreparedItem[]=[];
-  for(const post of batch){
-    const cleaned=post.text.replace(/https?:\/\/\S+/g,"").trim();
-    if(cleaned.length<50) continue;
-    const raw=await callAi(
-      "Ты редактор новостной ленты. Оцени текст. Исключи политические материалы, ненормативную лексику, рекламу, личные мнения, эмоциональные оценки и неподтверждённые утверждения. Не исключай нейтральные новости о государственных решениях, если они не являются политической агитацией. Если материал проходит, перепиши на русском деловым информационным стилем, кратко и без воды. Сохраняй только факты исходника, ничего не выдумывай. Верни строго JSON: {\"keep\":boolean,\"reason\":string,\"title\":string,\"text\":string,\"imageQuery\":string}.",
+async function processPostBatch(batch: Post[]): Promise<PreparedItem[]> {
+  const output: PreparedItem[] = [];
+  for (const post of batch) {
+    if (prepared.some(item => item.sourceIds.includes(post.id))) continue;
+    const cleaned = post.text.replace(/https?:\/\/\S+/g, "").trim();
+    if (cleaned.length < 50) continue;
+    const raw = await callAi(
+      "Ты редактор новостной ленты. Оцени текст. Исключи политические материалы, ненормативную лексику, рекламу, личные мнения, эмоциональные оценки и неподтверждённые утверждения. Не исключай нейтральные новости о государственных решениях, если они не являются политической агитацией. Если материал проходит, перепиши на русском деловым информационным стилем, кратко и без воды. Сохраняй только факты исходника, ничего не выдумывай. Для imageQuery верни 3-6 коротких поисковых ключевых слов НА АНГЛИЙСКОМ, описывающих главный объект новости. Верни строго JSON: {\"keep\":boolean,\"reason\":string,\"title\":string,\"text\":string,\"imageQuery\":string}.",
       cleaned);
-    let parsed:any;
-    try{const json=raw.replace(/^\`\`\`json\s*/,"").replace(/\`\`\`$/,"");parsed=JSON.parse(json);}catch{continue;}
-    if(!parsed.keep || !parsed.text || !parsed.title) continue;
-    const duplicate=output.find(item=>similarity(item.title+" "+item.text,parsed.title+" "+parsed.text)>=0.58);
-    if(duplicate){duplicate.sourceIds.push(post.id);continue;}
-    output.push({id:post.id,sourceIds:[post.id],title:String(parsed.title),imageQuery:String(parsed.imageQuery||parsed.title),text:String(parsed.text),status:"ready",createdAt:Date.now()});
+    let parsed: any;
+    try {
+      const json = raw.replace(/^\`\`\`json\s*/, "").replace(/\`\`\`$/, "");
+      parsed = JSON.parse(json);
+    } catch { continue; }
+    if (!parsed.keep || !parsed.text || !parsed.title) continue;
+    const duplicate = output.find(item => similarity(item.title + " " + item.text, parsed.title + " " + parsed.text) >= 0.58)
+      || prepared.find(item => similarity(item.title + " " + item.text, parsed.title + " " + parsed.text) >= 0.58);
+    if (duplicate) {
+      if ("sourceIds" in duplicate && !duplicate.sourceIds.includes(post.id)) duplicate.sourceIds.push(post.id);
+      continue;
+    }
+    output.push({ id: post.id, sourceIds: [post.id], title: String(parsed.title), imageQuery: String(parsed.imageQuery || parsed.title), text: String(parsed.text), status: "ready", createdAt: Date.now() });
   }
-  for(const item of output){
-    try{
-      const image=await findImage(item.imageQuery||item.title);
-      if(image) Object.assign(item,image);
-      else {item.status="review";item.reason="Подходящее изображение не найдено.";}
-    }catch(error){item.status="review";item.reason="Ошибка поиска изображения: "+(error instanceof Error?error.message:String(error));}
+  for (const item of output) {
+    try {
+      const image = await findImage(item.imageQuery || item.title) || await findImage(item.title);
+      if (image) Object.assign(item, image);
+      else { item.status = "review"; item.reason = "Подходящее изображение не найдено в Wikimedia Commons."; }
+    } catch (error) {
+      item.status = "review";
+      item.reason = "Ошибка поиска изображения: " + (error instanceof Error ? error.message : String(error));
+    }
   }
-  prepared=output;
-  return {items:prepared,processed:batch.length};
+  return output;
+}
+let monitorTimer: NodeJS.Timeout | null = null;
+let monitorBusy = false;
+let monitorLastCheck = 0;
+function emitMonitorStatus(extra: Record<string, unknown> = {}) {
+  mainWindow?.webContents.send("monitor:status", { running: Boolean(monitorTimer), lastCheck: monitorLastCheck, ...extra });
+}
+async function pollMonitor() {
+  if (monitorBusy || !monitorTimer) return;
+  monitorBusy = true;
+  try {
+    const client = await requireClient();
+    const added: Post[] = [];
+    for (const channel of settings.channels) {
+      const entity = await client.getEntity(channel.username || channel.id);
+      for await (const message of client.iterMessages(entity, { limit: 10 })) {
+        const msg = message as any;
+        const body = String(msg.message || "").trim();
+        if (!body) continue;
+        const id = channel.id + ":" + String(msg.id);
+        if (settings.posts.some(post => post.id === id) || added.some(post => post.id === id)) continue;
+        added.push({ id, channel: channel.id, channelTitle: channel.title, text: body, date: msg.date instanceof Date ? msg.date.getTime() : Number(msg.date || 0) * 1000, url: channel.username ? "https://t.me/" + channel.username + "/" + msg.id : channel.url });
+      }
+    }
+    if (added.length) {
+      settings.posts = [...added, ...settings.posts].sort((a, b) => b.date - a.date).slice(0, 1000);
+      await saveSettings();
+      const fresh = await processPostBatch(added.sort((a, b) => a.date - b.date));
+      if (fresh.length) {
+        prepared = [...fresh.reverse(), ...prepared].slice(0, 500);
+        settings.prepared = prepared;
+        await saveSettings();
+      }
+    }
+    monitorLastCheck = Date.now();
+    emitMonitorStatus({ newPosts: added.length, prepared: prepared.length });
+    mainWindow?.webContents.send("posts:changed", settings.posts);
+    mainWindow?.webContents.send("prepared:changed", prepared);
+  } catch (error) {
+    emitMonitorStatus({ error: error instanceof Error ? error.message : String(error) });
+  } finally {
+    monitorBusy = false;
+  }
+}
+ipcMain.handle("monitor:status", () => ({ running: Boolean(monitorTimer), lastCheck: monitorLastCheck }));
+ipcMain.handle("monitor:start", async () => {
+  if (!settings.channels.length) throw new Error("Сначала добавьте Telegram-каналы.");
+  if (!decryptAiKey()) throw new Error("Сначала настройте AI API в разделе «Настройки».");
+  await requireClient();
+  if (!monitorTimer) {
+    monitorTimer = setInterval(() => { void pollMonitor(); }, 60_000);
+    emitMonitorStatus();
+    void pollMonitor();
+  }
+  return { running: true, intervalSeconds: 60 };
+});
+ipcMain.handle("monitor:stop", () => {
+  if (monitorTimer) clearInterval(monitorTimer);
+  monitorTimer = null;
+  emitMonitorStatus();
+  return { running: false };
+});
+ipcMain.handle("posts:prepare", async () => {
+  if (!settings.posts.length) throw new Error("Сначала соберите публикации из Telegram.");
+  const output = await processPostBatch(settings.posts.slice(0, 100));
+  prepared = [...output, ...prepared].slice(0, 500);
+  settings.prepared = prepared;
+  await saveSettings();
+  return { items: prepared, processed: Math.min(settings.posts.length, 100) };
 });
 ipcMain.handle("prepared:list",()=>prepared);
 ipcMain.handle("prepared:remove",async(_e,id:string)=>{prepared=prepared.filter(x=>x.id!==id);settings.prepared=prepared;await saveSettings();return prepared;});
@@ -283,5 +361,5 @@ app.whenReady().then(async () => {
   createWindow();
   app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
-app.on("before-quit", () => { if (telegram) void telegram.disconnect(); if (pendingClient) void pendingClient.disconnect(); });
+app.on("before-quit", () => { if (monitorTimer) clearInterval(monitorTimer); if (telegram) void telegram.disconnect(); if (pendingClient) void pendingClient.disconnect(); });
 app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
