@@ -30,7 +30,7 @@ declare global {
       onPostsChanged(callback:(posts:Post[])=>void):void;
       onPreparedChanged(callback:(items:PreparedItem[])=>void):void;
       saveAiConfig(input:{provider:string;apiKey:string;baseUrl:string;model:string}):Promise<{ok:boolean}>;
-      aiConfigStatus():Promise<{configured:boolean;baseUrl:string;model:string}>;
+      aiConfigStatus():Promise<{configured:boolean;provider:string;baseUrl:string;model:string}>;
       preparePosts():Promise<{items:PreparedItem[];processed:number}>;
       listPrepared():Promise<PreparedItem[]>;
       removePrepared(id:string):Promise<PreparedItem[]>;
