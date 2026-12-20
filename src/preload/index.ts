@@ -26,7 +26,7 @@ contextBridge.exposeInMainWorld("maxer", {
   onPostsChanged: (callback: (posts: any[]) => void) => ipcRenderer.on("posts:changed", (_event, posts) => callback(posts)),
   onPreparedChanged: (callback: (items: any[]) => void) => ipcRenderer.on("prepared:changed", (_event, items) => callback(items)),
   saveAiConfig: (input: {provider:string;apiKey:string;baseUrl:string;model:string}) => ipcRenderer.invoke("ai:save-config", input),
-  aiConfigStatus: () => ipcRenderer.invoke("ai:config-status"),
+  aiConfigStatus: (): Promise<{configured:boolean;provider:string;baseUrl:string;model:string}> => ipcRenderer.invoke("ai:config-status"),
   preparePosts: () => ipcRenderer.invoke("posts:prepare"),
   listPrepared: () => ipcRenderer.invoke("prepared:list"),
   removePrepared: (id:string) => ipcRenderer.invoke("prepared:remove", id),

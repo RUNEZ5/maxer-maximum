@@ -181,7 +181,7 @@ ipcMain.handle("posts:sync", async () => {
 });
 
 
-type PreparedItem = { id: string; sourceIds: string[]; title: string; imageQuery?: string; text: string; imageUrl?: string; imagePage?: string; imageLicense?: string; status: "ready" | "review"; reason?: string; createdAt: number };
+type PreparedItem = { id: string; sourceIds: string[]; title: string; imageQuery?: string; region?: string; text: string; imageUrl?: string; imagePage?: string; imageLicense?: string; status: "ready" | "review"; reason?: string; createdAt: number };
 async function callAi(system: string, user: string): Promise<string> {
   const provider = settings.aiProvider || "gemini";
   const key = decryptAiKey();
@@ -209,17 +209,35 @@ function similarity(a:string,b:string):number {
   let same=0; for(const w of x)if(y.has(w))same++;
   return same/(x.size+y.size-same);
 }
-async function findImage(query:string) {
-  const url="https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch="+encodeURIComponent(query)+"&gsrnamespace=6&gsrlimit=15&prop=imageinfo&iiprop=url|extmetadata|mime&iiurlwidth=1200&format=json&origin=*";
-  const r=await fetch(url,{headers:{"User-Agent":"MAXER-MAXIMUM/1.0 (news research app)"}});
-  if(!r.ok) throw new Error("Wikimedia Commons вернул HTTP " + r.status + ".");
-  const data=await r.json() as any;
-  if (data.error) throw new Error("Wikimedia Commons: " + String(data.error.info || data.error.code || "ошибка API"));
-  const pages=Object.values(data.query?.pages || {}) as any[];
-  const p=pages.find(v=>v.imageinfo?.[0]?.thumburl && v.imageinfo?.[0]?.mime !== "image/svg+xml" && !/logo|icon|flag/i.test(v.title||""));
-  if(!p)return null;
-  const info=p.imageinfo[0], meta=info.extmetadata||{};
-  return { imageUrl:info.thumburl, imagePage:info.descriptionurl, imageLicense:String(meta.LicenseShortName?.value||meta.UsageTerms?.value||"Проверьте лицензию"), title:p.title };
+function imageTerms(value:string):string[] {
+  return value.toLowerCase().replace(/https?:\/\/\S+/g," ").replace(/[^\p{L}\p{N} ]/gu," ").split(/\s+/).filter(w=>w.length>2);
+}
+async function findImage(query:string, region=""):Promise<any|null> {
+  const cleanQuery=String(query||"").trim();
+  const cleanRegion=String(region||"").trim();
+  const searches=[cleanRegion ? cleanQuery+" "+cleanRegion : cleanQuery, cleanQuery];
+  let lastError="";
+  for (const search of [...new Set(searches)].filter(Boolean)) {
+    const url="https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch="+encodeURIComponent(search)+"&gsrnamespace=6&gsrlimit=25&prop=imageinfo&iiprop=url|extmetadata|mime&iiurlwidth=1200&format=json&origin=*";
+    const r=await fetch(url,{headers:{"User-Agent":"MAXER-MAXIMUM/1.0 (news research app; image search)"}});
+    if(!r.ok){lastError="Wikimedia Commons вернул HTTP "+r.status+".";continue;}
+    const data=await r.json() as any;
+    if(data.error){lastError="Wikimedia Commons: "+String(data.error.info||data.error.code||"ошибка API");continue;}
+    const pages=Object.values(data.query?.pages||{}) as any[];
+    const terms=imageTerms(cleanQuery+" "+cleanRegion);
+    const candidates=pages.filter(v=>v.imageinfo?.[0]?.thumburl && v.imageinfo?.[0]?.mime!=="image/svg+xml" && !/logo|icon|flag|map|coat of arms|герб|флаг/i.test(v.title||""));
+    const ranked=candidates.map(p=>{
+      const titleTerms=new Set(imageTerms(String(p.title||"").replace(/^File:/i,"")));
+      const hits=terms.filter(t=>titleTerms.has(t)).length;
+      return {p,score:terms.length?hits/terms.length:0};
+    }).sort((a,b)=>b.score-a.score);
+    const best=ranked[0];
+    if(!best || (terms.length>0 && best.score<0.10)) continue;
+    const p=best.p, info=p.imageinfo[0], meta=info.extmetadata||{};
+    return {imageUrl:info.thumburl,imagePage:info.descriptionurl,imageLicense:String(meta.LicenseShortName?.value||meta.UsageTerms?.value||"Проверьте лицензию"),title:p.title};
+  }
+  if(lastError) throw new Error(lastError);
+  return null;
 }
 ipcMain.handle("ai:save-config", async (_e,input:{provider:string;apiKey:string;baseUrl:string;model:string}) => {
   const provider = String(input.provider || "gemini");
@@ -255,7 +273,7 @@ async function processPostBatch(batch: Post[]): Promise<PreparedItem[]> {
     const cleaned = post.text.replace(/https?:\/\/\S+/g, "").trim();
     if (cleaned.length < 50) continue;
     const raw = await callAi(
-      "Ты редактор новостной ленты. Оцени текст. Исключи политические материалы, ненормативную лексику, рекламу, личные мнения, эмоциональные оценки и неподтверждённые утверждения. Не исключай нейтральные новости о государственных решениях, если они не являются политической агитацией. Если материал проходит, перепиши на русском деловым информационным стилем, кратко и без воды. Сохраняй только факты исходника, ничего не выдумывай. Для imageQuery верни 3-6 коротких поисковых ключевых слов НА АНГЛИЙСКОМ, описывающих главный объект новости. Верни строго JSON: {\"keep\":boolean,\"reason\":string,\"title\":string,\"text\":string,\"imageQuery\":string}.",
+      "Ты редактор новостной ленты. Оцени текст. Исключи политические материалы, ненормативную лексику, рекламу, личные мнения, эмоциональные оценки и неподтверждённые утверждения. Не исключай нейтральные новости о государственных решениях, если они не являются политической агитацией. Если материал проходит, перепиши на русском деловым информационным стилем, кратко и без воды. Сохраняй только факты исходника, ничего не выдумывай. Для изображения подбирай фотографию по сути события: сначала конкретное событие/объект, затем тематически близкий сюжет. imageQuery — 3-6 конкретных поисковых слов НА АНГЛИЙСКОМ (например: derelict apartment building emergency housing). region — страна или регион, прямо упомянутые в посте; если упоминаются Путин, Кремль, российские власти или Россия, укажи Russia. Не угадывай регион, если его нельзя определить. Верни строго JSON: {\"keep\":boolean,\"reason\":string,\"title\":string,\"text\":string,\"imageQuery\":string,\"region\":string}.",
       cleaned);
     let parsed: any;
     try {
@@ -269,11 +287,11 @@ async function processPostBatch(batch: Post[]): Promise<PreparedItem[]> {
       if ("sourceIds" in duplicate && !duplicate.sourceIds.includes(post.id)) duplicate.sourceIds.push(post.id);
       continue;
     }
-    output.push({ id: post.id, sourceIds: [post.id], title: String(parsed.title), imageQuery: String(parsed.imageQuery || parsed.title), text: String(parsed.text), status: "ready", createdAt: Date.now() });
+    output.push({ id: post.id, sourceIds: [post.id], title: String(parsed.title), imageQuery: String(parsed.imageQuery || parsed.title), region: String(parsed.region || ""), text: String(parsed.text), status: "ready", createdAt: Date.now() });
   }
   for (const item of output) {
     try {
-      const image = await findImage(item.imageQuery || item.title) || await findImage(item.title);
+      const image = await findImage(item.imageQuery || item.title, item.region || "") || await findImage(item.title, item.region || "");
       if (image) Object.assign(item, image);
       else { item.status = "review"; item.reason = "Подходящее изображение не найдено в Wikimedia Commons."; }
     } catch (error) {
@@ -297,7 +315,7 @@ async function pollMonitor() {
     const added: Post[] = [];
     for (const channel of settings.channels) {
       const entity = await client.getEntity(channel.username || channel.id);
-      for await (const message of client.iterMessages(entity, { limit: 10 })) {
+      for await (const message of client.iterMessages(entity, { limit: 50 })) {
         const msg = message as any;
         const body = String(msg.message || "").trim();
         if (!body) continue;
@@ -334,11 +352,11 @@ ipcMain.handle("monitor:start", async () => {
   if (!monitorTimer) {
     settings.monitorEnabled = true;
     await saveSettings();
-    monitorTimer = setInterval(() => { void pollMonitor(); }, 60_000);
+    monitorTimer = setInterval(() => { void pollMonitor(); }, 30_000);
     emitMonitorStatus();
     void pollMonitor();
   }
-  return { running: true, intervalSeconds: 60 };
+  return { running: true, intervalSeconds: 30 };
 });
 ipcMain.handle("monitor:stop", async () => {
   if (monitorTimer) clearInterval(monitorTimer);
@@ -366,7 +384,7 @@ app.whenReady().then(async () => {
   if (settings.monitorEnabled && settings.channels.length && decryptAiKey()) {
     try {
       await requireClient();
-      monitorTimer = setInterval(() => { void pollMonitor(); }, 60_000);
+      monitorTimer = setInterval(() => { void pollMonitor(); }, 30_000);
       emitMonitorStatus();
       void pollMonitor();
     } catch (error) { emitMonitorStatus({ error: error instanceof Error ? error.message : String(error) }); }
